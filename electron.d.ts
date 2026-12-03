@@ -1,4 +1,4 @@
-// Type definitions for Electron 46.0.0-alpha.7+wvcus
+// Type definitions for Electron 46.0.0-alpha.15+wvcus
 // Project: http://electronjs.org/
 // Definitions by: The Electron Team <https://github.com/electron/electron>
 // Definitions: https://github.com/electron/typescript-definitions
@@ -806,6 +806,9 @@ declare namespace Electron {
     /**
      * This event will be emitted inside the primary instance of your application when
      * a second instance has been executed and calls `app.requestSingleInstanceLock()`.
+     * An instance is considered a second instance if it shares the same user data
+     * directory (`app.getPath('userData')`) as the primary instance (and on Windows,
+     * the same executable name).
      *
      * `argv` is an Array of the second instance's command line arguments, and
      * `workingDirectory` is its current working directory. Usually applications
@@ -1727,6 +1730,14 @@ declare namespace Electron {
      * application and your app should continue loading.  It returns `false` if your
      * process should immediately quit as it has sent its parameters to another
      * instance that has already acquired the lock.
+     *
+     * The single instance lock is scoped to the application's user data directory
+     * (`app.getPath('userData')`). Processes that share the same user data directory
+     * (and on Windows, the same executable name) will share the single instance lock.
+     * To run multiple independent instances of an application concurrently without
+     * triggering the single instance lock, set a different user data directory for
+     * each instance using `app.setPath('userData', newPath)` before calling
+     * `app.requestSingleInstanceLock()`.
      *
      * On macOS, the system enforces single instance automatically when users try to
      * open a second instance of your app in Finder, and the `open-file` and `open-url`
@@ -7985,7 +7996,7 @@ declare namespace Electron {
      * Writes any unwritten cookies data to disk.
      *
      * Cookies written by any method will not be written to disk immediately, but will
-     * be written every 30 seconds or 512 operations.
+     * be written every 30 seconds or 512 operations, and when the app quits.
      *
      * Calling this method can cause the cookie to be written to disk immediately.
      */
@@ -9031,6 +9042,12 @@ declare namespace Electron {
 
     // Docs: https://electronjs.org/docs/api/structures/extension
 
+    /**
+     * A per-load identifier Chromium generates for the extension, used in place of
+     * `id` in the `chrome-extension://` URLs of web accessible resources declared with
+     * `use_dynamic_url`. It changes every time the extension is loaded.
+     */
+    dynamicId: string;
     id: string;
     /**
      * Copy of the extension's manifest data.
@@ -14544,7 +14561,19 @@ declare namespace Electron {
      * providing a specific video source from `getSources`. This option is
      * experimental, and currently available for MacOS 15+ only. If the system picker
      * is available and `useSystemPicker` is set to `true`, the handler will not be
-     * invoked.
+     * invoked. The system picker offers windows when the page calls `getDisplayMedia({
+     * video: { displaySurface: 'window' } })`, screens for `'monitor'`, and windows,
+     * applications and screens otherwise (screens only on macOS 15.0 and 15.1).
+     * `'browser'` asks for a tab, which Electron doesn't have, so it gets the same
+     * picker as no preference. Sharing a whole application reports `displaySurface:
+     * 'window'`. If the page also asks for audio, the stream includes system audio
+     * unless the page opts out with `systemAudio: 'exclude'` (screens) or
+     * `windowAudio: 'exclude'` (windows). `windowAudio: 'window'` gets no audio, since
+     * per-window audio isn't supported. This needs the
+     * `NSAudioCaptureUsageDescription` Info.plist key, as described in
+     * `desktopCapturer`. `getDisplayMedia()` rejects with `NotAllowedError` if the
+     * user cancels the picker. Any call made while the picker is already open rejects
+     * with `AbortError`, and the open picker keeps its original request.
      *
      * Passing a WebFrameMain object as a video or audio stream captures the whole
      * `webContents` that contains that frame (the tab), not just the frame:
@@ -15308,8 +15337,18 @@ declare namespace Electron {
      * whether scroll animations (e.g. produced by home/end key) should be enabled.
      * * `prefersReducedMotion` boolean - Determines whether the user desires reduced
      * motion based on platform APIs.
+     * * `prefersAnimatedImagesStartPaused` boolean - Determines whether the user
+     * prefers that animated images (e.g. GIFs) start paused, so they play only when
+     * the user chooses. On macOS 14 and later, this is `true` when the "Auto-play
+     * animated images" accessibility setting is off. Always `false` on Windows and
+     * Linux, which have no equivalent setting, and on earlier versions of macOS.
      *
      * Returns an object with system animation settings.
+     *
+     * To be notified when `prefersAnimatedImagesStartPaused` changes on macOS, pass
+     * `com.apple.accessibility.reduce.motion.autoplay.animated.images.status` (the
+     * value of `AXAnimatedImagesEnabledDidChangeNotification`) to
+     * `systemPreferences.subscribeLocalNotification()`.
      */
     getAnimationSettings(): AnimationSettings;
     /**
@@ -15452,7 +15491,9 @@ declare namespace Electron {
      *
      * Same as `subscribeNotification`, but uses `NSNotificationCenter` for local
      * defaults. This is necessary for events such as
-     * `NSUserDefaultsDidChangeNotification`.
+     * `NSUserDefaultsDidChangeNotification`. `callback` is always called on the main
+     * thread. Notifications posted on other threads are delivered to it
+     * asynchronously.
      *
      * If `event` is null, the `NSNotificationCenter` doesn’t use it as criteria for
      * delivery to the observer. See docs for more information.
@@ -19597,8 +19638,9 @@ declare namespace Electron {
      * When `contents` is a `<webview>` tag, the `mode` would be `detach` by default,
      * explicitly passing an empty `mode` can force using last used dock state.
      *
-     * On Windows, if Window Control Overlay is enabled, DevTools will be opened with
-     * `mode: 'detach'`.
+     * On Windows and Linux, if Window Controls Overlay is enabled and the DevTools
+     * would dock over the window controls (`right`, or `left` in RTL layouts), it will
+     * be opened with `mode: 'undocked'` to avoid overlapping the controls.
      */
     openDevTools(options?: OpenDevToolsOptions): void;
     /**
@@ -19724,9 +19766,6 @@ declare namespace Electron {
     send(channel: string, ...args: any[]): void;
     /**
      * Sends an input `event` to the page.
-     *
-     * > [!NOTE] The `BrowserWindow` containing the contents needs to be focused for
-     * `sendInputEvent()` to work.
      */
     sendInputEvent(inputEvent: (MouseInputEvent) | (MouseWheelInputEvent) | (KeyboardInputEvent)): void;
     /**
@@ -21935,6 +21974,14 @@ declare namespace Electron {
      * Determines whether the user desires reduced motion based on platform APIs.
      */
     prefersReducedMotion: boolean;
+    /**
+     * Determines whether the user prefers that animated images (e.g. GIFs) start
+     * paused, so they play only when the user chooses. On macOS 14 and later, this is
+     * `true` when the "Auto-play animated images" accessibility setting is off. Always
+     * `false` on Windows and Linux, which have no equivalent setting, and on earlier
+     * versions of macOS.
+     */
+    prefersAnimatedImagesStartPaused: boolean;
   }
 
   interface AppDetailsOptions {
@@ -22555,10 +22602,10 @@ declare namespace Electron {
      * `input-hidden`, `input-image`, `input-month`, `input-number`, `input-password`,
      * `input-radio`, `input-range`, `input-reset`, `input-search`, `input-submit`,
      * `input-telephone`, `input-text`, `input-time`, `input-url`, `input-week`,
-     * `output`, `reset-button`, `select-list`, `select-list`, `select-multiple`,
+     * `output`, `range-group`, `reset-button`, `select-list`, `select-multiple`,
      * `select-one`, `submit-button`, and `text-area`,
      */
-    formControlType: ('none' | 'button-button' | 'field-set' | 'input-button' | 'input-checkbox' | 'input-color' | 'input-date' | 'input-datetime-local' | 'input-email' | 'input-file' | 'input-hidden' | 'input-image' | 'input-month' | 'input-number' | 'input-password' | 'input-radio' | 'input-range' | 'input-reset' | 'input-search' | 'input-submit' | 'input-telephone' | 'input-text' | 'input-time' | 'input-url' | 'input-week' | 'output' | 'reset-button' | 'select-list' | 'select-list' | 'select-multiple' | 'select-one' | 'submit-button' | 'text-area');
+    formControlType: ('none' | 'button-button' | 'field-set' | 'input-button' | 'input-checkbox' | 'input-color' | 'input-date' | 'input-datetime-local' | 'input-email' | 'input-file' | 'input-hidden' | 'input-image' | 'input-month' | 'input-number' | 'input-password' | 'input-radio' | 'input-range' | 'input-reset' | 'input-search' | 'input-submit' | 'input-telephone' | 'input-text' | 'input-time' | 'input-url' | 'input-week' | 'output' | 'range-group' | 'reset-button' | 'select-list' | 'select-multiple' | 'select-one' | 'submit-button' | 'text-area');
     /**
      * If the context is editable, whether or not spellchecking is enabled.
      */
@@ -23046,6 +23093,13 @@ declare namespace Electron {
      * Whether a user gesture was active when this request was triggered.
      */
     userGesture: boolean;
+    /**
+     * The `displaySurface` the page asked for in `getDisplayMedia()`. Can be
+     * `monitor`, `window`, `browser` or `none`. `none` means the page did not ask for
+     * one. If the page asks for several display surfaces, this contains only the first
+     * one.
+     */
+    preferredDisplaySurface: ('monitor' | 'window' | 'browser' | 'none');
   }
 
   interface DisplayMediaRequestHandlerOpts {
@@ -25303,9 +25357,9 @@ declare namespace Electron {
     video?: (Video) | (WebFrameMain);
     /**
      * If a string is specified, can be `loopback` or `loopbackWithMute`. Specifying a
-     * loopback device will capture system audio, and is currently only supported on
-     * Windows. If a WebFrameMain is specified, will capture audio from the
-     * `webContents` that contains that frame.
+     * loopback device will capture system audio, and is supported on Windows and on
+     * macOS 14.2 and later (see `desktopCapturer`). If a WebFrameMain is specified,
+     * will capture audio from the `webContents` that contains that frame.
      */
     audio?: (('loopback' | 'loopbackWithMute')) | (WebFrameMain);
     /**
@@ -26482,10 +26536,10 @@ declare namespace Electron {
      * `input-hidden`, `input-image`, `input-month`, `input-number`, `input-password`,
      * `input-radio`, `input-range`, `input-reset`, `input-search`, `input-submit`,
      * `input-telephone`, `input-text`, `input-time`, `input-url`, `input-week`,
-     * `output`, `reset-button`, `select-list`, `select-list`, `select-multiple`,
+     * `output`, `range-group`, `reset-button`, `select-list`, `select-multiple`,
      * `select-one`, `submit-button`, and `text-area`,
      */
-    formControlType: ('none' | 'button-button' | 'field-set' | 'input-button' | 'input-checkbox' | 'input-color' | 'input-date' | 'input-datetime-local' | 'input-email' | 'input-file' | 'input-hidden' | 'input-image' | 'input-month' | 'input-number' | 'input-password' | 'input-radio' | 'input-range' | 'input-reset' | 'input-search' | 'input-submit' | 'input-telephone' | 'input-text' | 'input-time' | 'input-url' | 'input-week' | 'output' | 'reset-button' | 'select-list' | 'select-list' | 'select-multiple' | 'select-one' | 'submit-button' | 'text-area');
+    formControlType: ('none' | 'button-button' | 'field-set' | 'input-button' | 'input-checkbox' | 'input-color' | 'input-date' | 'input-datetime-local' | 'input-email' | 'input-file' | 'input-hidden' | 'input-image' | 'input-month' | 'input-number' | 'input-password' | 'input-radio' | 'input-range' | 'input-reset' | 'input-search' | 'input-submit' | 'input-telephone' | 'input-text' | 'input-time' | 'input-url' | 'input-week' | 'output' | 'range-group' | 'reset-button' | 'select-list' | 'select-multiple' | 'select-one' | 'submit-button' | 'text-area');
     /**
      * If the context is editable, whether or not spellchecking is enabled.
      */
