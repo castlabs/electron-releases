@@ -1,4 +1,4 @@
-// Type definitions for Electron 45.2.1+wvcus
+// Type definitions for Electron 45.5.0+wvcus
 // Project: http://electronjs.org/
 // Definitions by: The Electron Team <https://github.com/electron/electron>
 // Definitions: https://github.com/electron/typescript-definitions
@@ -806,6 +806,9 @@ declare namespace Electron {
     /**
      * This event will be emitted inside the primary instance of your application when
      * a second instance has been executed and calls `app.requestSingleInstanceLock()`.
+     * An instance is considered a second instance if it shares the same user data
+     * directory (`app.getPath('userData')`) as the primary instance (and on Windows,
+     * the same executable name).
      *
      * `argv` is an Array of the second instance's command line arguments, and
      * `workingDirectory` is its current working directory. Usually applications
@@ -1712,6 +1715,14 @@ declare namespace Electron {
      * application and your app should continue loading.  It returns `false` if your
      * process should immediately quit as it has sent its parameters to another
      * instance that has already acquired the lock.
+     *
+     * The single instance lock is scoped to the application's user data directory
+     * (`app.getPath('userData')`). Processes that share the same user data directory
+     * (and on Windows, the same executable name) will share the single instance lock.
+     * To run multiple independent instances of an application concurrently without
+     * triggering the single instance lock, set a different user data directory for
+     * each instance using `app.setPath('userData', newPath)` before calling
+     * `app.requestSingleInstanceLock()`.
      *
      * On macOS, the system enforces single instance automatically when users try to
      * open a second instance of your app in Finder, and the `open-file` and `open-url`
@@ -4587,12 +4598,10 @@ declare namespace Electron {
     /**
      * The `bounds` of this BrowserView instance as `Object`.
      *
-     * @experimental
      * @deprecated
      */
     getBounds(): Rectangle;
     /**
-     * @experimental
      * @deprecated
      */
     setAutoResize(options: AutoResizeOptions): void;
@@ -4624,21 +4633,18 @@ declare namespace Electron {
      * > [!NOTE] Hex format with alpha takes `AARRGGBB` or `ARGB`, _not_ `RRGGBBAA` or
      * `RGB`.
      *
-     * @experimental
      * @deprecated
      */
     setBackgroundColor(color: string): void;
     /**
      * Resizes and moves the view to the supplied bounds relative to the window.
      *
-     * @experimental
      * @deprecated
      */
     setBounds(bounds: Rectangle): void;
     /**
      * A `WebContents` object owned by this view.
      *
-     * @experimental
      * @deprecated
      */
     webContents: WebContents;
@@ -5908,7 +5914,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     addBrowserView(browserView: BrowserView): void;
@@ -6013,7 +6018,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     getBrowserView(): (BrowserView) | (null);
@@ -6025,7 +6029,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     getBrowserViews(): BrowserView[];
@@ -6388,7 +6391,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     removeBrowserView(browserView: BrowserView): void;
@@ -6547,7 +6549,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     setBrowserView(browserView: (BrowserView) | (null)): void;
@@ -6877,7 +6878,6 @@ declare namespace Electron {
      * > [!WARNING] The `BrowserView` class is deprecated, and replaced by the new
      * `WebContentsView` class.
      *
-     * @experimental
      * @deprecated
      */
     setTopBrowserView(browserView: BrowserView): void;
@@ -7926,7 +7926,7 @@ declare namespace Electron {
      * Writes any unwritten cookies data to disk.
      *
      * Cookies written by any method will not be written to disk immediately, but will
-     * be written every 30 seconds or 512 operations.
+     * be written every 30 seconds or 512 operations, and when the app quits.
      *
      * Calling this method can cause the cookie to be written to disk immediately.
      */
@@ -8949,6 +8949,12 @@ declare namespace Electron {
 
     // Docs: https://electronjs.org/docs/api/structures/extension
 
+    /**
+     * A per-load identifier Chromium generates for the extension, used in place of
+     * `id` in the `chrome-extension://` URLs of web accessible resources declared with
+     * `use_dynamic_url`. It changes every time the extension is loaded.
+     */
+    dynamicId: string;
     id: string;
     /**
      * Copy of the extension's manifest data.
@@ -15180,8 +15186,18 @@ declare namespace Electron {
      * whether scroll animations (e.g. produced by home/end key) should be enabled.
      * * `prefersReducedMotion` boolean - Determines whether the user desires reduced
      * motion based on platform APIs.
+     * * `prefersAnimatedImagesStartPaused` boolean - Determines whether the user
+     * prefers that animated images (e.g. GIFs) start paused, so they play only when
+     * the user chooses. On macOS 14 and later, this is `true` when the "Auto-play
+     * animated images" accessibility setting is off. Always `false` on Windows and
+     * Linux, which have no equivalent setting, and on earlier versions of macOS.
      *
      * Returns an object with system animation settings.
+     *
+     * To be notified when `prefersAnimatedImagesStartPaused` changes on macOS, pass
+     * `com.apple.accessibility.reduce.motion.autoplay.animated.images.status` (the
+     * value of `AXAnimatedImagesEnabledDidChangeNotification`) to
+     * `systemPreferences.subscribeLocalNotification()`.
      */
     getAnimationSettings(): AnimationSettings;
     /**
@@ -15324,7 +15340,9 @@ declare namespace Electron {
      *
      * Same as `subscribeNotification`, but uses `NSNotificationCenter` for local
      * defaults. This is necessary for events such as
-     * `NSUserDefaultsDidChangeNotification`.
+     * `NSUserDefaultsDidChangeNotification`. `callback` is always called on the main
+     * thread. Notifications posted on other threads are delivered to it
+     * asynchronously.
      *
      * If `event` is null, the `NSNotificationCenter` doesn’t use it as criteria for
      * delivery to the observer. See docs for more information.
@@ -19585,9 +19603,6 @@ declare namespace Electron {
     send(channel: string, ...args: any[]): void;
     /**
      * Sends an input `event` to the page.
-     *
-     * > [!NOTE] The `BrowserWindow` containing the contents needs to be focused for
-     * `sendInputEvent()` to work.
      */
     sendInputEvent(inputEvent: (MouseInputEvent) | (MouseWheelInputEvent) | (KeyboardInputEvent)): void;
     /**
@@ -21799,6 +21814,14 @@ declare namespace Electron {
      * Determines whether the user desires reduced motion based on platform APIs.
      */
     prefersReducedMotion: boolean;
+    /**
+     * Determines whether the user prefers that animated images (e.g. GIFs) start
+     * paused, so they play only when the user chooses. On macOS 14 and later, this is
+     * `true` when the "Auto-play animated images" accessibility setting is off. Always
+     * `false` on Windows and Linux, which have no equivalent setting, and on earlier
+     * versions of macOS.
+     */
+    prefersAnimatedImagesStartPaused: boolean;
   }
 
   interface AppDetailsOptions {
