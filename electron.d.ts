@@ -1,4 +1,4 @@
-// Type definitions for Electron 43.8.6+wvcus
+// Type definitions for Electron 43.8.13+wvcus
 // Project: http://electronjs.org/
 // Definitions by: The Electron Team <https://github.com/electron/electron>
 // Definitions: https://github.com/electron/typescript-definitions
